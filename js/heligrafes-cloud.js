@@ -372,8 +372,7 @@ async function syncProductCatalog(){
  const activeIds=new Set(active.map(p=>String(p.id)));
  active.forEach(p=>window.HeligrafesApplyCloudProduct?.(p));
  // Remove do catálogo local apenas IDs UUID geridos pela cloud que já não estão activos.
- const stale=(window.products||[]).filter(p=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(p.id||''))&&!activeIds.has(String(p.id)));
- stale.forEach(p=>window.HeligrafesRemoveCloudProduct?.(p.id));
+ window.HeligrafesPruneCloudProducts?.([...activeIds]);
 }
 function queueProductCatalogRefresh(){
  clearTimeout(productRefreshTimer);
