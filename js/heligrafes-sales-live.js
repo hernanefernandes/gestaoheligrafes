@@ -101,7 +101,7 @@ async function notifySale(row){
 async function loadDashboard(){
  const root=$('heli-live-rows');if(!root||!db())return;
  const from=new Date();from.setHours(0,0,0,0);
- const q=await db().from('pos_sales_events').select('id,location_id,local_sale_id,total,paid,category,seller_name,seller_email,occurred_at,sale_payload').gte('occurred_at',from.toISOString()).order('occurred_at',{ascending:false}).limit(250);
+ const q=await db().from('pos_sales_events').select('id,location_id,local_sale_id,total,paid,category,seller_name,seller_email,occurred_at').gte('occurred_at',from.toISOString()).order('occurred_at',{ascending:false}).limit(250);
  if(q.error){root.innerHTML='<p class="heli-muted">Não foi possível carregar as vendas: '+esc(q.error.message)+'</p>';return;}
  const locations=window.HELI_ALLOWED_LOCATIONS||[],rows=q.data||[];
  const access=await db().from('user_role_assignments').select('user_id,location_id').eq('organization_id',window.HELI_ORG.id);
@@ -112,7 +112,7 @@ async function loadDashboard(){
  const locEl=$('heli-live-locations');if(locEl)locEl.innerHTML=byLoc.map(x=>'<div class="heli-live-location"><span>'+esc(x.name)+'</span><b>'+money(x.amount)+'</b><small>'+x.users+' utilizador(es) autorizado(s) · '+x.count+' venda(s)</small></div>').join('');
  const bySeller=new Map();rows.forEach(x=>{const email=String(x.seller_email||x.seller_name||'Sem identificação'),loc=locations.find(l=>l.id===x.location_id)?.name||'Local não definido',key=email+'|'+loc,v=bySeller.get(key)||{email,loc,count:0,paid:0};v.count++;v.paid+=Number(x.paid||0);bySeller.set(key,v);});
  const sellerEl=$('heli-live-sellers');if(sellerEl)sellerEl.innerHTML=bySeller.size?[...bySeller.values()].sort((a,b)=>b.paid-a.paid).map(x=>'<div class="heli-live-location"><span><b>'+esc(x.email)+'</b><small>'+esc(x.loc)+' · '+x.count+' venda(s)</small></span><b>'+money(x.paid)+'</b></div>').join(''):'<p class="heli-muted">Sem vendas por funcionário hoje.</p>';
- root.innerHTML=rows.length?rows.map(x=>'<div class="heli-live-row"><div><b>'+esc(x.sale_payload?.desc||x.category||'Venda')+'</b><small>'+esc(locations.find(l=>l.id===x.location_id)?.name||'Local')+' · '+esc(x.seller_email||x.seller_name)+' · '+new Date(x.occurred_at).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})+'</small></div><strong>'+money(x.paid)+'</strong></div>').join(''):'<p class="heli-muted">Ainda não existem vendas sincronizadas hoje.</p>';
+ root.innerHTML=rows.length?rows.map(x=>'<div class="heli-live-row"><div><b>'+esc(x.category||'Venda')+'</b><small>'+esc(locations.find(l=>l.id===x.location_id)?.name||'Local')+' · '+esc(x.seller_email||x.seller_name)+' · '+new Date(x.occurred_at).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})+'</small></div><strong>'+money(x.paid)+'</strong></div>').join(''):'<p class="heli-muted">Ainda não existem vendas sincronizadas hoje.</p>';
 }
 function open(){if(!window.HELI_HAS_ROLE?.('owner','admin'))return alert('Acesso reservado a proprietário ou administrador.');if(!db()||!window.HELI_ORG)return alert('A sessão ainda não está pronta. Actualize a página e tente novamente.');installStyles();buildPanel();subscribe();panelOpen=true;$('heli-live-panel').classList.add('open');loadDashboard();}
 function buildPanel(){
