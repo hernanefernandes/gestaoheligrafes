@@ -1,6 +1,6 @@
 'use strict';
-const CACHE_PREFIX='heligrafes-v71-';
-const CACHE='heligrafes-v71-shell-v1';
+const CACHE_PREFIX='heligrafes-v72-';
+const CACHE='heligrafes-v72-shell-v1';
 
 self.addEventListener('install',event=>{
  event.waitUntil(self.skipWaiting());
