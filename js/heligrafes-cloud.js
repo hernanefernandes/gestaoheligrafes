@@ -201,7 +201,7 @@ async function syncLegacyAbsencesToCloud(){
   const employee=employeeByLegacy.get(String(record.empId??''));if(!employee)continue;
   const locations=[...(locationsByEmployee.get(employee.id)||[])];if(locations.length!==1)continue;
   const date=typeof getAttendanceDateKey==='function'?getAttendanceDateKey(record):String(record.date||'').slice(0,10);
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))continue;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
   payload.push({organization_id:window.HELI_ORG.id,employee_id:employee.id,location_id:locations[0],work_date:date,status:'absent',check_in:null,check_out:null,notes:'Falta automática sincronizada pelo RH'});
   syncedKeys.add(String(record.id));
  }
