@@ -1921,13 +1921,14 @@ window.onload = function() {
 
         /* --- CHAT INTERNO --- */
         let heliChatDbChannel=null,heliChatRooms={},heliChatRecipients=[],heliChatLocations=[],heliChatReady=false;
+        let heliChatChannels={},heliChatChannelReady=new Set(),heliChatPresenceChannel=null;
         let heliChatReadIds=new Set(),heliChatReadByMessage=new Map(),heliChatAlertedIds=new Set(),heliChatAlertTimer=null,heliChatFileChannel=null,heliChatReplyContext=null;
         const heliChatFilePeers=new Map(),heliChatFileWaiters=new Map(),heliChatIncomingFiles=new Map();
         function waitIceGathering(pc){return new Promise(resolve=>{if(pc.iceGatheringState==='complete')return resolve();const done=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',done);resolve();}};pc.addEventListener('icegatheringstatechange',done);setTimeout(resolve,8000);});}
         async function sendChatFileSignal(payload){if(!heliChatFileChannel)throw new Error('Canal de transferência directa indisponível.');const result=await heliChatFileChannel.send({type:'broadcast',event:'file_signal',payload});if(result!=='ok')throw new Error('Não foi possível sinalizar a transferência directa.');}
         function initChatFileTransfer(){
           if(heliChatFileChannel||!window.heliSupabase||!window.HELI_ORG)return;
-          heliChatFileChannel=window.heliSupabase.channel('heli-chat-file-p2p-'+window.HELI_ORG.id);
+          heliChatFileChannel=window.heliSupabase.channel('heli-chat-file-p2p-'+window.HELI_ORG.id,{config:{private:true,broadcast:{ack:true}}});
           heliChatFileChannel.on('broadcast',{event:'file_signal'},async({payload})=>{
             if(!payload||payload.to!==chatCurrentUserId())return;
             try{
@@ -1999,27 +2000,14 @@ window.onload = function() {
         async function markChatMessageRead(id){
           const key=String(id),message=chatMessages.find(m=>String(m.id)===key),userId=chatCurrentUserId();
           if(!key||!userId||!message||!chatMessageIsForMe(message)||heliChatReadIds.has(key))return;
-          try{
-            const q=await window.heliSupabase.from('chat_message_reads').upsert({message_id:key,user_id:userId},{onConflict:'message_id,user_id',ignoreDuplicates:true});
-            if(q.error)throw q.error;
-            heliChatReadIds.add(key);
-            const readers=heliChatReadByMessage.get(key)||new Set();readers.add(userId);heliChatReadByMessage.set(key,readers);
-            updateChatUnreadBadge();
-            // Mensagens recebidas deixam a caixa de entrada assim que a leitura é confirmada.
-            if(chatIsVisible())renderChatMessages();
-          }catch(err){console.warn('[Chat] Não foi possível sincronizar leitura:',err.message||err);}
+          const channel=chatMessageChannel(message);if(!channel)return;
+          try{const result=await channel.send({type:'broadcast',event:'chat_read',payload:{messageId:key,userId}});if(result!=='ok')throw new Error('Confirmação não recebida.');heliChatReadIds.add(key);const readers=heliChatReadByMessage.get(key)||new Set();readers.add(userId);heliChatReadByMessage.set(key,readers);updateChatUnreadBadge();if(chatIsVisible())renderChatMessages();}
+          catch(err){console.warn('[Chat] Leitura não sincronizada:',err.message||err);}
         }
-        async function loadChatReadReceipts(){
-          const ids=chatMessages.map(m=>m.id);heliChatReadIds.clear();heliChatReadByMessage=new Map();
-          if(!ids.length)return;
-          const q=await window.heliSupabase.from('chat_message_reads').select('message_id,user_id').in('message_id',ids);
-          if(q.error)throw q.error;
-          (q.data||[]).forEach(r=>{
-            const key=String(r.message_id),readers=heliChatReadByMessage.get(key)||new Set();readers.add(String(r.user_id));heliChatReadByMessage.set(key,readers);
-            if(String(r.user_id)===chatCurrentUserId())heliChatReadIds.add(key);
-          });
-        }
-        function openChatNotifications(){
+        
+async function loadChatReadReceipts(){heliChatReadIds.clear();heliChatReadByMessage=new Map();}
+        
+function openChatNotifications(){
           const unread=chatMessages.filter(m=>chatMessageIsForMe(m)&&!heliChatReadIds.has(String(m.id)));
           const target=unread[0];if(!target){alert('Não existem mensagens por ler.');return;}
           if(typeof showTab==='function')showTab('chat');
@@ -2041,12 +2029,28 @@ window.onload = function() {
           overlay.querySelector('#chat-alert-close').onclick=()=>overlay.remove();
         }
         function initInternalChat(){window.addEventListener('heli-auth-ready',startSupabaseInternalChat);if(window.HELI_USER&&window.heliSupabase)startSupabaseInternalChat();}
+        async function chatDmTopic(otherUserId){const ids=[String(chatCurrentUserId()),String(otherUserId)].sort();return 'heli-chat:'+window.HELI_ORG.id+':dm:'+ids[0]+':'+ids[1];}
+        function chatRoomTopic(room){return 'heli-chat:'+window.HELI_ORG.id+':room:'+room.id;}
+        function chatChannelFor(roomCode,recipientId){return heliChatChannels[recipientId&&recipientId!=='TODOS'?'dm:'+recipientId:'room:'+roomCode]||null;}
+        function chatMessageChannel(message){return chatChannelFor(message.room||'GERAL',message.recipientId||'TODOS');}
+        function chatAddBroadcastMessage(raw){
+          if(!raw?.id||chatMessages.some(m=>String(m.id)===String(raw.id)))return;
+          const d=new Date(raw.createdAt||Date.now()),sender=heliChatRecipients.find(p=>p.user_id===raw.senderId);
+          chatMessages.push({...raw,user:raw.user||sender?.full_name||sender?.email||'Funcionário',to:raw.recipientId?(heliChatRecipients.find(p=>p.user_id===raw.recipientId)?.full_name||'Mensagem privada'):'TODOS',date:d.toLocaleDateString('pt-PT',{timeZone:'Africa/Luanda'}),time:d.toLocaleTimeString('pt-PT',{timeZone:'Africa/Luanda',hour:'2-digit',minute:'2-digit'})});
+          chatMessages.sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));renderChatMessages();renderChatPeople();updateChatUnreadBadge();notifyNewChatMessages('');
+        }
+        function attachHeliChatChannel(key,topic){
+          const channel=window.heliSupabase.channel(topic,{config:{private:true,broadcast:{ack:true},presence:{key:chatCurrentUserId()}}});
+          channel.on('broadcast',{event:'chat_message'},({payload})=>chatAddBroadcastMessage(payload));
+          channel.on('broadcast',{event:'chat_read'},({payload})=>{if(!payload?.messageId||!payload?.userId)return;const readers=heliChatReadByMessage.get(String(payload.messageId))||new Set();readers.add(String(payload.userId));heliChatReadByMessage.set(String(payload.messageId),readers);renderChatMessages();});
+          channel.on('broadcast',{event:'chat_typing'},({payload})=>{if(!payload?.userId||payload.userId===chatCurrentUserId())return;const person=heliChatRecipients.find(p=>p.user_id===payload.userId);chatPresence[payload.userId]={user:person?.full_name||person?.email||'Colega',userId:payload.userId,room:payload.room,to:payload.to,typing:!!payload.typing,lastSeen:Date.now()};renderChatTypingStatus();});
+          heliChatChannels[key]=channel;
+          channel.subscribe(status=>{if(status==='SUBSCRIBED'){heliChatChannelReady.add(key);setGitHubChatStatus('● Chat em tempo real ligado · mensagens temporárias.');}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')console.warn('[Chat] Canal '+key+': '+status);});
+        }
         async function startSupabaseInternalChat(){
-          if(heliChatReady||!window.heliSupabase||!window.HELI_USER)return;
+          if(heliChatReady||!window.heliSupabase||!window.HELI_USER||!window.HELI_ORG)return;
           const db=window.heliSupabase,user=window.HELI_USER,profile=window.HELI_PROFILE||{},nameInput=document.getElementById('chat-user');
           if(nameInput){nameInput.value=profile.full_name||user.email||'Funcionário';nameInput.readOnly=true;nameInput.title='Nome associado à conta autenticada';}
-          const githubBox=document.getElementById('chat-github-status')?.closest('.rounded-xl.border.border-slate-200');
-          if(githubBox)githubBox.innerHTML='<div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-800">● Chat online ligado ao Supabase Realtime.</div>';
           try{
             const [rooms,people,locations]=await Promise.all([
               db.from('chat_rooms').select('id,code,name').eq('organization_id',window.HELI_ORG.id).order('name'),
@@ -2054,35 +2058,31 @@ window.onload = function() {
               db.from('locations').select('id,name,code').eq('organization_id',window.HELI_ORG.id).eq('is_active',true).order('code')
             ]);
             for(const q of [rooms,people,locations])if(q.error)throw q.error;
-            heliChatRooms=Object.fromEntries((rooms.data||[]).map(r=>[r.code,r]));heliChatRecipients=await Promise.all((people.data||[]).map(async person=>{let avatar_url='';if(person.avatar_path){const signed=await db.storage.from('heligrafes-private').createSignedUrl(person.avatar_path,3600);if(!signed.error)avatar_url=signed.data.signedUrl;}return {...person,avatar_url};}));heliChatLocations=locations.data||[];
+            heliChatRooms=Object.fromEntries((rooms.data||[]).map(r=>[r.code,r]));
+            heliChatRecipients=await Promise.all((people.data||[]).map(async person=>{let avatar_url='';if(person.avatar_path){const signed=await db.storage.from('heligrafes-private').createSignedUrl(person.avatar_path,3600);if(!signed.error)avatar_url=signed.data.signedUrl;}return {...person,avatar_url};}));
+            heliChatLocations=locations.data||[];
             const ownAvatar=document.getElementById('chat-own-avatar'),ownProfile=heliChatRecipients.find(p=>p.user_id===user.id);if(ownAvatar&&ownProfile?.avatar_url)ownAvatar.src=ownProfile.avatar_url;
             const roomSelect=document.getElementById('chat-room'),wanted=roomSelect?.value||'GERAL';
             if(roomSelect){roomSelect.innerHTML=(rooms.data||[]).map(r=>'<option value="'+escapeChatHtml(r.code)+'">'+escapeChatHtml(r.name)+'</option>').join('');roomSelect.value=heliChatRooms[wanted]?wanted:(rooms.data?.[0]?.code||'GERAL');}
             const recipient=document.getElementById('chat-recipient'),old=recipient?.value||'TODOS';
-            if(recipient){recipient.innerHTML='<option value="TODOS">Todos os colegas (grupo)</option>'+heliChatRecipients.filter(p=>p.user_id!==user.id).sort((a,b)=>String(a.full_name||a.email||'').localeCompare(String(b.full_name||b.email||''),'pt')).map(p=>{const registeredName=String(p.full_name||'').trim();const displayName=registeredName||String(p.email||'Funcionário').trim();return '<option value="'+p.user_id+'">'+escapeChatHtml(displayName)+'</option>';}).join('');recipient.value=heliChatRecipients.some(p=>p.user_id===old)?old:'TODOS';}
-            const latest=await loadSupabaseChatMessages();lastChatNotificationId=latest||'';
-            initChatFileTransfer();
-            if(heliChatAlertTimer)clearInterval(heliChatAlertTimer);
-            heliChatAlertTimer=setInterval(checkChatUnansweredAlerts,10000);
-            if(heliChatDbChannel)db.removeChannel(heliChatDbChannel);
-            heliChatDbChannel=db.channel('heli-chat-live-'+window.HELI_ORG.id)
-              .on('postgres_changes',{event:'INSERT',schema:'public',table:'chat_messages',filter:'organization_id=eq.'+window.HELI_ORG.id},async payload=>{
-                const before=chatMessages[chatMessages.length-1]?.id||'';await loadSupabaseChatMessages();renderChatMessages();renderChatPeople();notifyNewChatMessages(before);
-              }).subscribe(st=>setGitHubChatStatus(st==='SUBSCRIBED'?'● Online · mensagens em tempo real':'Chat: '+st));
+            if(recipient){recipient.innerHTML='<option value="TODOS">Todos os colegas (grupo)</option>'+heliChatRecipients.filter(p=>p.user_id!==user.id).sort((a,b)=>String(a.full_name||a.email||'').localeCompare(String(b.full_name||b.email||''),'pt')).map(p=>'<option value="'+p.user_id+'">'+escapeChatHtml(String(p.full_name||p.email||'Funcionário'))+'</option>').join('');recipient.value=heliChatRecipients.some(p=>p.user_id===old)?old:'TODOS';}
+            chatMessages=[];heliChatReadIds.clear();heliChatReadByMessage.clear();
+            Object.values(heliChatRooms).forEach(room=>attachHeliChatChannel('room:'+room.code,chatRoomTopic(room)));
+            heliChatRecipients.filter(p=>p.user_id!==user.id).forEach(person=>attachHeliChatChannel('dm:'+person.user_id,chatDmTopic(person.user_id)));
+            heliChatPresenceChannel=db.channel('heli-chat:'+window.HELI_ORG.id+':presence',{config:{private:true,presence:{key:user.id}}});
+            heliChatPresenceChannel.on('presence',{event:'sync'},()=>{const state=heliChatPresenceChannel.presenceState();Object.values(state).flat().forEach(p=>{if(p.userId)chatPresence[p.userId]={...p,lastSeen:Date.now()};});renderChatPeople();});
+            heliChatPresenceChannel.on('presence',{event:'join'},({newPresences})=>(newPresences||[]).forEach(p=>{if(p.userId)chatPresence[p.userId]={...p,lastSeen:Date.now()};}));
+            heliChatPresenceChannel.on('presence',{event:'leave'},({leftPresences})=>(leftPresences||[]).forEach(p=>{if(p.userId)delete chatPresence[p.userId];}));
+            heliChatPresenceChannel.subscribe(async status=>{if(status==='SUBSCRIBED')await heliChatPresenceChannel.track({userId:user.id,user:profile.full_name||user.email,typing:false,onlineAt:new Date().toISOString()});});
+            initChatFileTransfer();if(heliChatAlertTimer)clearInterval(heliChatAlertTimer);heliChatAlertTimer=setInterval(checkChatUnansweredAlerts,10000);
             heliChatReady=true;renderChatMessages();renderChatPeople();updateOwnChatPresence(false);
-          }catch(err){console.error('[Heligrafes Chat] Realtime:',err);setGitHubChatStatus('Falha ao ligar chat online: '+(err.message||err));}
+            roomSelect?.addEventListener('change',()=>{renderChatMessages();updateOwnChatPresence(false);});
+            recipient?.addEventListener('change',()=>{renderChatMessages();updateOwnChatPresence(false);});
+          }catch(err){console.error('[Heligrafes Chat] Realtime:',err);setGitHubChatStatus('Falha ao ligar chat: '+(err.message||err));}
         }
-        async function loadSupabaseChatMessages(){
-          const db=window.heliSupabase,user=window.HELI_USER;if(!db||!user||!window.HELI_ORG)return '';
-          const delivered=await db.rpc('heli_mark_my_chat_messages_delivered');if(delivered.error)throw delivered.error;
-          const q=await db.from('chat_messages').select('id,room_id,sender_id,recipient_id,body,attachment_path,sender_name,location_id,created_at,delivery_at').eq('organization_id',window.HELI_ORG.id).order('created_at',{ascending:true}).limit(300);
-          if(q.error)throw q.error;
-          const rooms=Object.fromEntries(Object.values(heliChatRooms).map(r=>[r.id,r.code])),names=Object.fromEntries(heliChatRecipients.map(p=>[p.user_id,p.full_name||p.email||'Funcionário']));
-          chatMessages=(q.data||[]).map(row=>{let file={};try{if(row.attachment_path)file=JSON.parse(row.attachment_path);}catch(_){}const d=new Date(row.created_at);return{id:row.id,dbId:row.id,room:rooms[row.room_id]||'GERAL',senderId:row.sender_id,recipientId:row.recipient_id||null,user:names[row.sender_id]||row.sender_name||'Funcionário',to:row.recipient_id?(names[row.recipient_id]||'Mensagem privada'):'TODOS',text:row.body||'',date:d.toLocaleDateString('pt-PT',{timeZone:'Africa/Luanda'}),time:d.toLocaleTimeString('pt-PT',{timeZone:'Africa/Luanda',hour:'2-digit',minute:'2-digit'}),createdAt:row.created_at,deliveryAt:row.delivery_at,location_id:row.location_id,...file,...(heliChatIncomingFiles.get(String(row.id))||{})};});
-          deletedChatIds=[];await loadChatReadReceipts();return chatMessages[chatMessages.length-1]?.id||'';
-        }
-
-        function saveChatProfile(){const n=document.getElementById('chat-user');if(n&&window.HELI_PROFILE)n.value=window.HELI_PROFILE.full_name||window.HELI_USER?.email||'Funcionário';}
+async function loadSupabaseChatMessages(){return chatMessages[chatMessages.length-1]?.id||'';}
+        
+function saveChatProfile(){const n=document.getElementById('chat-user');if(n&&window.HELI_PROFILE)n.value=window.HELI_PROFILE.full_name||window.HELI_USER?.email||'Funcionário';}
         async function uploadChatAvatar(event){
           const file=event.target.files?.[0],status=document.getElementById('chat-avatar-status'),db=window.heliSupabase,user=window.HELI_USER,org=window.HELI_ORG;
           if(!file||!db||!user||!org)return;
@@ -2134,35 +2134,18 @@ window.onload = function() {
           return {delivered,failed};
         }
         async function confirmForwardChatMessage(encodedId){
-          const id=decodeURIComponent(encodedId),message=chatMessages.find(m=>String(m.id)===id);
-          if(!message)return alert('Mensagem original não encontrada.');
-          const db=window.heliSupabase,user=window.HELI_USER,room=heliChatRooms.GERAL||heliChatRooms[message.room];
-          if(!db||!user||!room)return alert('A ligação ao chat geral não está disponível.');
-          const fileAvailable=!!(message.fileData&&message.fileName);
-          if(message.fileName&&!fileAvailable)return alert('A imagem ou ficheiro original já não está disponível neste dispositivo. O texto pode ser reencaminhado, mas o anexo não pode ser transferido.');
-          const profile=heliChatRecipients.find(p=>p.user_id===message.senderId);
-          const originalSender=profile?.full_name||message.user||'Colega';
-          const body='↗ Reencaminhado de '+originalSender+':\n'+(message.text||('📎 '+(message.fileName||'Anexo')));
-          const attachment=fileAvailable?JSON.stringify({fileName:message.fileName,fileType:message.fileType||'application/octet-stream',transfer:'p2p-group'}):null;
-          const location=heliChatLocations.find(x=>(x.code||'').toUpperCase()===getCurrentBusinessLocation()||(x.name||'').toUpperCase()===getCurrentBusinessLocation());
-          try{
-            const result=await db.from('chat_messages').insert({organization_id:window.HELI_ORG.id,room_id:room.id,sender_id:user.id,recipient_id:null,body,attachment_path:attachment,sender_name:window.HELI_PROFILE?.full_name||user.email||'Funcionário',location_id:location?.id||message.location_id||null}).select('id').single();
-            if(result.error)throw result.error;
-            document.getElementById('chat-forward-modal')?.remove();
-            const select=document.getElementById('chat-recipient');if(select)select.value='TODOS';
-            await loadSupabaseChatMessages();renderChatMessages();
-            if(fileAvailable){
-              const response=await fetch(message.fileData),blob=await response.blob(),file=new File([blob],message.fileName,{type:message.fileType||blob.type||'application/octet-stream'});
-              const transfer=await transferChatFileToGroup(result.data.id,file);
-              const forwarded=chatMessages.find(m=>String(m.id)===String(result.data.id));
-              if(forwarded){forwarded.fileData=URL.createObjectURL(blob);forwarded.fileName=file.name;forwarded.fileType=file.type;renderChatMessages();}
-              if(transfer.failed.length)alert('Mensagem publicada para todos. Imagem transferida para '+transfer.delivered.length+' colega(s); '+transfer.failed.length+' transferência(s) falharam.');
-              else alert('Mensagem e imagem reencaminhadas para o grupo. Transferências concluídas: '+transfer.delivered.length+'.');
-            }else alert('Mensagem reencaminhada para todos os colegas no grupo geral.');
-          }catch(error){console.error('[Chat] Reencaminhamento para grupo:',error);alert('A mensagem pode ter sido publicada, mas houve uma falha na transferência: '+(error.message||error));}
+          const id=decodeURIComponent(encodedId),message=chatMessages.find(m=>String(m.id)===id),user=window.HELI_USER,room=heliChatRooms.GERAL||heliChatRooms[message?.room];
+          if(!message)return alert('Mensagem original não encontrada.');if(!user||!room)return alert('Chat geral indisponível.');
+          const fileAvailable=!!(message.fileData&&message.fileName);if(message.fileName&&!fileAvailable)return alert('O anexo já não está disponível neste dispositivo. Pode reencaminhar apenas o texto.');
+          const channel=chatChannelFor(room.code,'TODOS');if(!channel)return alert('Canal do grupo geral indisponível.');
+          const sender=heliChatRecipients.find(p=>p.user_id===message.senderId)?.full_name||message.user||'Colega';
+          const forwarded={id:crypto.randomUUID(),room:room.code,senderId:user.id,recipientId:null,user:window.HELI_PROFILE?.full_name||user.email||'Funcionário',text:'↗ Reencaminhado de '+sender+':\n'+(message.text||('📎 '+(message.fileName||'Anexo'))),createdAt:new Date().toISOString(),location_id:message.location_id||null,...(fileAvailable?{fileName:message.fileName,fileType:message.fileType||'application/octet-stream',transfer:'p2p'}:{})};
+          try{const result=await channel.send({type:'broadcast',event:'chat_message',payload:forwarded});if(result!=='ok')throw new Error('Falha no envio em tempo real.');chatMessages.push(forwarded);document.getElementById('chat-forward-modal')?.remove();const select=document.getElementById('chat-recipient');if(select)select.value='TODOS';renderChatMessages();if(fileAvailable){const response=await fetch(message.fileData),blob=await response.blob(),file=new File([blob],message.fileName,{type:message.fileType||blob.type||'application/octet-stream'});await transferChatFileToGroup(forwarded.id,file);}}
+          catch(error){console.error('[Chat] Reencaminhamento:',error);alert('Não foi possível reencaminhar: '+(error.message||error));}
         }
 
-        function renderChatMessages(){
+        
+function renderChatMessages(){
           window.HeligrafesRefreshChatPresence=()=>{renderChatPeople();renderChatMessages();};
           const ownName=document.getElementById('chat-own-name');if(ownName)ownName.textContent=window.HELI_PROFILE?.full_name||window.HELI_USER?.email||'Meu perfil';
           const list=document.getElementById('chat-messages'),counter=document.getElementById('chat-count'),room=document.getElementById('chat-room')?.value||'GERAL',recipient=document.getElementById('chat-recipient')?.value||'TODOS',me=window.HELI_USER?.id||'';
@@ -2181,21 +2164,25 @@ window.onload = function() {
           if(!db||!user||!window.HELI_ORG)return alert('Inicie sessão para utilizar o chat online.');
           if(!text&&!file)return alert('Escreva uma mensagem ou seleccione um ficheiro.');
           if(file&&to==='TODOS')return alert('Para enviar ficheiros sem armazenamento na nuvem, escolha um colega específico em “Falar com”.');
-          if(file&&file.size>20*1024*1024)return alert('Por segurança, a transferência directa está limitada a 20 MB por ficheiro.');
+          if(file&&file.size>20*1024*1024)return alert('A transferência directa está limitada a 20 MB por ficheiro.');
           const room=heliChatRooms[code];if(!room)return alert('Sala não encontrada. Actualize a página.');
+          const target=heliChatReplyContext?'TODOS':to,channel=chatChannelFor(code,target);
+          if(!channel)return alert('Canal seguro indisponível. Aguarde alguns segundos e tente novamente.');
           const btn=document.querySelector('button[onclick="sendChatMessage()"]');if(btn){btn.disabled=true;btn.textContent='A enviar...';}
           try{
             const location=heliChatLocations.find(x=>(x.code||'').toUpperCase()===getCurrentBusinessLocation()||(x.name||'').toUpperCase()===getCurrentBusinessLocation());
-            const attachment=file?JSON.stringify({fileName:file.name,fileType:file.type||'application/octet-stream',transfer:'p2p'}):null;
-            const payload={organization_id:window.HELI_ORG.id,room_id:room.id,sender_id:user.id,recipient_id:heliChatReplyContext?null:(to==='TODOS'?null:to),body:heliChatReplyContext?'↩ Resposta no grupo a '+heliChatReplyContext.senderName+':\\n'+(heliChatReplyContext.text?'“'+heliChatReplyContext.text+'”\\n\\n':'')+(text||('📎 '+(file?.name||''))):(text||('📎 '+(file?.name||''))),attachment_path:attachment,sender_name:window.HELI_PROFILE?.full_name||user.email||'Funcionário',location_id:location?.id||null };
-            const q=await db.from('chat_messages').insert(payload).select('id').single();if(q.error)throw q.error;
-            document.getElementById('chat-message').value='';document.getElementById('chat-file').value='';clearSelectedChatFilePreview();cancelChatReply();await loadSupabaseChatMessages();renderChatMessages();
-            if(file){try{await transferChatFileDirect(q.data.id,file,to);const sent=chatMessages.find(m=>String(m.id)===String(q.data.id));if(sent){sent.fileData=URL.createObjectURL(file);sent.fileName=file.name;sent.fileType=file.type||'application/octet-stream';renderChatMessages();}}catch(transferError){alert('A mensagem de texto foi enviada, mas o ficheiro não foi transferido: '+(transferError.message||transferError));}}
+            const body=heliChatReplyContext?'↩ Resposta no grupo a '+heliChatReplyContext.senderName+':\n'+(heliChatReplyContext.text?'“'+heliChatReplyContext.text+'”\n\n':'')+(text||('📎 '+(file?.name||''))):(text||('📎 '+(file?.name||'')));
+            const message={id:crypto.randomUUID(),room:code,senderId:user.id,recipientId:target==='TODOS'?null:target,user:window.HELI_PROFILE?.full_name||user.email||'Funcionário',text:body,createdAt:new Date().toISOString(),location_id:location?.id||null,...(file?{fileName:file.name,fileType:file.type||'application/octet-stream',transfer:'p2p'}:{})};
+            const result=await channel.send({type:'broadcast',event:'chat_message',payload:message});if(result!=='ok')throw new Error('O serviço em tempo real não confirmou o envio.');
+            chatMessages.push(message);chatMessages.sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
+            document.getElementById('chat-message').value='';document.getElementById('chat-file').value='';clearSelectedChatFilePreview();cancelChatReply();renderChatMessages();updateChatUnreadBadge();
+            if(file){try{await transferChatFileDirect(message.id,file,target);const sent=chatMessages.find(m=>String(m.id)===String(message.id));if(sent){sent.fileData=URL.createObjectURL(file);renderChatMessages();}}catch(e){alert('Mensagem enviada, mas o ficheiro não chegou: '+(e.message||e));}}
           }catch(err){console.error('[Heligrafes Chat] Envio:',err);alert('Não foi possível enviar: '+(err.message||err));}
           finally{if(btn){btn.disabled=false;btn.textContent='Enviar';}}
         }
 
-        async function clearChatRoom() {
+        
+async function clearChatRoom() {
             if (!await checkPermission()) return;
             const room = document.getElementById('chat-room').value;
             if (!confirm('Limpar todas as mensagens desta sala?')) return;
@@ -2238,33 +2225,16 @@ window.onload = function() {
         }
 
         function updateOwnChatPresence(isTyping) {
-            const user = (document.getElementById('chat-user')?.value || '').trim();
-            if (!user) return;
-            const room = document.getElementById('chat-room') ? document.getElementById('chat-room').value : 'GERAL';
-            const to = document.getElementById('chat-recipient') ? document.getElementById('chat-recipient').value : 'TODOS';
-            chatPresence[user] = { user, room, to, typing: !!isTyping, lastSeen: Date.now() };
-            localStorage.setItem('multi_chat_presence_v52', JSON.stringify(chatPresence));
-            if (chatChannel) chatChannel.postMessage({ type: 'CHAT_SYNC' });
-            renderChatPeople();
-            renderChatTypingStatus();
+          const userId=chatCurrentUserId(),user=(document.getElementById('chat-user')?.value||'').trim();if(!userId||!user)return;
+          const room=document.getElementById('chat-room')?.value||'GERAL',to=document.getElementById('chat-recipient')?.value||'TODOS';
+          chatPresence[userId]={user,userId,room,to,typing:!!isTyping,lastSeen:Date.now()};
+          heliChatPresenceChannel?.track({userId,user,room,to,typing:!!isTyping,lastSeen:Date.now()}).catch(()=>{});
+          chatChannelFor(room,to)?.send({type:'broadcast',event:'chat_typing',payload:{userId,room,to,typing:!!isTyping}}).catch(()=>{});
+          renderChatPeople();renderChatTypingStatus();
         }
-
-        function markChatTyping() {
-            updateOwnChatPresence(true);
-            if (chatTypingTimer) clearTimeout(chatTypingTimer);
-            chatTypingTimer = setTimeout(() => {
-                updateOwnChatPresence(false);
-                syncChatToGitHub();
-            }, CHAT_TYPING_MS);
-            if (!chatPresenceSyncTimer) {
-                chatPresenceSyncTimer = setTimeout(() => {
-                    chatPresenceSyncTimer = null;
-                    syncChatToGitHub();
-                }, 700);
-            }
-        }
-
-        function renderChatTypingStatus() {
+        function markChatTyping(){updateOwnChatPresence(true);if(chatTypingTimer)clearTimeout(chatTypingTimer);chatTypingTimer=setTimeout(()=>updateOwnChatPresence(false),CHAT_TYPING_MS);}
+        
+function renderChatTypingStatus() {
             const status = document.getElementById('chat-typing-status');
             if (!status) return;
             const currentUser = (document.getElementById('chat-user')?.value || '').trim();
@@ -2449,15 +2419,9 @@ window.onload = function() {
             syncChatFromGitHub(true);
         }
 
-        function startGitHubChatSync() {
-            if (githubChatSyncTimer) clearInterval(githubChatSyncTimer);
-            if (!githubChatConfig || !githubChatConfig.repo || !githubChatConfig.token) return;
-            syncChatFromGitHub(false);
-            githubChatSyncTimer = setInterval(() => syncChatFromGitHub(false), CHAT_FAST_SYNC_MS);
-            setGitHubChatStatus(`Ligado a ${githubChatConfig.repo}. Modo rápido ativo (${CHAT_FAST_SYNC_MS}ms).`);
-        }
-
-        function setGitHubChatStatus(text) {
+        function startGitHubChatSync(){if(githubChatSyncTimer)clearInterval(githubChatSyncTimer);githubChatSyncTimer=null;setGitHubChatStatus('Chat temporário ligado ao Supabase Realtime; histórico não é guardado.');}
+        
+function setGitHubChatStatus(text) {
             const status = document.getElementById('chat-github-status');
             if (status) status.innerText = text;
         }
@@ -2470,119 +2434,11 @@ window.onload = function() {
             return decodeURIComponent(escape(atob(value)));
         }
 
-        async function syncChatFromGitHub(manual) {
-            if (!githubChatConfig || !githubChatConfig.repo || !githubChatConfig.token) {
-                if (manual) alert('Configure primeiro a ligação GitHub.');
-                return;
-            }
-            if (isGitHubChatSyncing && !manual) return;
-            isGitHubChatSyncing = true;
-            try {
-                const url = `https://api.github.com/repos/${githubChatConfig.repo}/contents/${encodeURIComponent(githubChatConfig.path).replace(/%2F/g, '/')}?ref=${encodeURIComponent(githubChatConfig.branch || 'main')}`;
-                const res = await fetch(url, {
-                    headers: {
-                        Authorization: `Bearer ${githubChatConfig.token}`,
-                        Accept: 'application/vnd.github+json'
-                    }
-                });
-                if (res.status === 404) {
-                    githubChatSha = '';
-                    githubChatConfig = null;
-                    localStorage.removeItem('multi_chat_github_sha_v52');
-                    localStorage.removeItem('multi_chat_github_config_v52');
-                    if (githubChatSyncTimer) clearInterval(githubChatSyncTimer);
-                    githubChatSyncTimer = null;
-                    setGitHubChatStatus('Ligação desactivada: o ficheiro configurado já não existe. Não será recriado automaticamente.');
-                    if (manual) alert('O ficheiro do chat já não existe. A ligação foi desactivada para evitar tentativas repetidas ou recriação automática.');
-                    return;
-                }
-                if (!res.ok) throw new Error(`GitHub respondeu ${res.status}`);
-                const data = await res.json();
-                githubChatSha = data.sha || '';
-                localStorage.setItem('multi_chat_github_sha_v52', githubChatSha);
-                const remotePayload = JSON.parse(b64DecodeUnicode((data.content || '').replace(/\n/g, '')) || '{"messages":[]}');
-                const beforeLatest = chatMessages[chatMessages.length - 1]?.id || '';
-                mergeChatDeletedIds(remotePayload.deletedIds || []);
-                mergeChatPresence(remotePayload.presence || {});
-                mergeChatMessages(remotePayload.messages || []);
-                // Não persistir o histórico de mensagens no localStorage: o Supabase é a fonte principal e evita exceder a quota do navegador.
-                localStorage.setItem('multi_chat_presence_v52', JSON.stringify(chatPresence));
-                localStorage.setItem('multi_chat_deleted_v52', JSON.stringify(deletedChatIds));
-                renderChatPeople();
-                renderChatMessages();
-                notifyNewChatMessages(beforeLatest);
-                setGitHubChatStatus(`Ligado a ${githubChatConfig.repo}. Atualizado ${new Date().toLocaleTimeString().slice(0,5)}.`);
-            } catch (err) {
-                setGitHubChatStatus(`Erro GitHub: ${err.message}`);
-                if (manual) alert(`Erro ao sincronizar GitHub: ${err.message}`);
-            } finally {
-                isGitHubChatSyncing = false;
-            }
-        }
-
-        async function syncChatToGitHub(forceCreate = false) {
-            if (!githubChatConfig || !githubChatConfig.repo || !githubChatConfig.token) return;
-            if (isGitHubChatSending) {
-                pendingGitHubChatSend = true;
-                return;
-            }
-            isGitHubChatSending = true;
-            try {
-                if (!githubChatSha && !forceCreate) await syncChatFromGitHub(false);
-                const payload = buildGitHubChatPayload();
-                const body = {
-                    message: `Atualizar chat Heligrafes ${new Date().toLocaleString()}`,
-                    content: b64EncodeUnicode(JSON.stringify(payload, null, 2)),
-                    branch: githubChatConfig.branch || 'main'
-                };
-                if (githubChatSha) body.sha = githubChatSha;
-                const url = `https://api.github.com/repos/${githubChatConfig.repo}/contents/${encodeURIComponent(githubChatConfig.path).replace(/%2F/g, '/')}`;
-                const res = await fetch(url, {
-                    method: 'PUT',
-                    headers: {
-                        Authorization: `Bearer ${githubChatConfig.token}`,
-                        Accept: 'application/vnd.github+json',
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify(body)
-                });
-                if (res.status === 409) {
-                    await syncChatFromGitHub(false);
-                    body.content = b64EncodeUnicode(JSON.stringify(buildGitHubChatPayload(), null, 2));
-                    if (githubChatSha) body.sha = githubChatSha;
-                    const retry = await fetch(url, {
-                        method: 'PUT',
-                        headers: {
-                            Authorization: `Bearer ${githubChatConfig.token}`,
-                            Accept: 'application/vnd.github+json',
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify(body)
-                    });
-                    if (!retry.ok) throw new Error(`GitHub respondeu ${retry.status}`);
-                    const retryData = await retry.json();
-                    githubChatSha = retryData.content && retryData.content.sha ? retryData.content.sha : githubChatSha;
-                    localStorage.setItem('multi_chat_github_sha_v52', githubChatSha);
-                    setGitHubChatStatus(`Ligado a ${githubChatConfig.repo}. Enviado ${new Date().toLocaleTimeString().slice(0,5)}.`);
-                    return;
-                }
-                if (!res.ok) throw new Error(`GitHub respondeu ${res.status}`);
-                const data = await res.json();
-                githubChatSha = data.content && data.content.sha ? data.content.sha : githubChatSha;
-                localStorage.setItem('multi_chat_github_sha_v52', githubChatSha);
-                setGitHubChatStatus(`Ligado a ${githubChatConfig.repo}. Enviado ${new Date().toLocaleTimeString().slice(0,5)}.`);
-            } catch (err) {
-                setGitHubChatStatus(`Erro ao enviar: ${err.message}`);
-            } finally {
-                isGitHubChatSending = false;
-                if (pendingGitHubChatSend) {
-                    pendingGitHubChatSend = false;
-                    syncChatToGitHub(false);
-                }
-            }
-        }
-
-        function mergeChatMessages(remoteMessages) {
+        async function syncChatFromGitHub(manual){if(manual)alert('A sincronização de histórico pelo GitHub foi desactivada. As mensagens novas são temporárias.');return;}
+        
+async function syncChatToGitHub(){return;}
+        
+function mergeChatMessages(remoteMessages) {
             const map = new Map();
             [...chatMessages, ...remoteMessages].forEach(msg => {
                 if (msg && msg.id) map.set(String(msg.id), msg);
