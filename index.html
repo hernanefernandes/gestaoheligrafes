@@ -3221,6 +3221,35 @@ window.HeligrafesApplyCloudProduct = function(p) {
     if (typeof renderStockList === 'function') renderStockList();
     if (typeof renderProductSalesManagement === 'function') renderProductSalesManagement();
 };
+window.HeligrafesRemoveCloudProduct = function(id) {
+    if (!id) return;
+    const before = products.length;
+    products = products.filter(item => String(item.id) !== String(id));
+    if (products.length === before) return;
+    localStorage.setItem('multi_products_v52', JSON.stringify(products));
+    updateProductDatalist();
+    if (typeof renderStockList === 'function') renderStockList();
+    if (typeof updateRestockSelect === 'function') updateRestockSelect();
+    if (typeof updateStockSelect === 'function') updateStockSelect();
+    if (typeof renderVrSelectedProduct === 'function') renderVrSelectedProduct(null);
+    if (typeof renderProductSalesManagement === 'function') renderProductSalesManagement();
+};
+window.HeligrafesPruneCloudProducts = function(activeIds) {
+    const keep = new Set((activeIds || []).map(String));
+    const next = products.filter(item => {
+        const id = String(item.id || '');
+        const isCloudId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+        return !isCloudId || keep.has(id);
+    });
+    if (next.length === products.length) return;
+    products = next;
+    localStorage.setItem('multi_products_v52', JSON.stringify(products));
+    updateProductDatalist();
+    if (typeof renderStockList === 'function') renderStockList();
+    if (typeof updateRestockSelect === 'function') updateRestockSelect();
+    if (typeof updateStockSelect === 'function') updateStockSelect();
+    if (typeof renderProductSalesManagement === 'function') renderProductSalesManagement();
+};
 function updateProductDatalist() {
     const dl = document.getElementById('vr-products');
     if (dl) {
