@@ -95,13 +95,13 @@ function applyRoleView(){
  if(title){const own=(window.HELI_ALLOWED_LOCATIONS||[]).find(l=>l.id===window.HELI_DEFAULT_LOCATION_ID);title.textContent=staff?'🧾 Compras & Despesas · '+(own?.name||'Meu local'):'🧾 Compras & Despesas';}
 }
 function canUsePanel(){return !!window.HELI_USER&&!!window.HELI_ORG?.id&&(admin()||!!window.HELI_DEFAULT_LOCATION_ID);}
-function connectRealtime(){if(financeChannel||!db()||!window.HELI_ORG?.id)return;financeChannel=db().channel('company-finance-'+window.HELI_ORG.id).on('postgres_changes',{event:'*',schema:'public',table:'company_financial_entries',filter:'organization_id=eq.'+window.HELI_ORG.id},()=>{void loadData();}).subscribe();}
+function connectRealtime(){if(financeChannel||!db()||!window.HELI_ORG?.id)return;financeChannel=db().channel('company-finance-'+window.HELI_ORG.id).on('postgres_changes',{event:'*',schema:'public',table:'company_financial_entries',filter:'organization_id=eq.'+window.HELI_ORG.id},()=>{clearTimeout(financeReloadTimer);financeReloadTimer=setTimeout(()=>{if(document.visibilityState==='visible')void loadData();},3000);}).subscribe();}
 async function loadData(){
  if(!canUsePanel()||!db())return;
  $('cf-status').textContent='A actualizar dados...';
  const month=$('cf-month').value;const from=month+'-01';const d=new Date(from+'T12:00:00+01:00');d.setMonth(d.getMonth()+1);const to=d.toISOString();
  const results=await Promise.all([
- db().from('company_financial_entries').select('*').eq('organization_id',window.HELI_ORG.id).gte('incurred_at',from+'T00:00:00+01:00').lt('incurred_at',to).order('incurred_at',{ascending:false}).limit(1000),
+ db().from('company_financial_entries').select('id,location_id,entry_type,cost_class,category,supplier_name,invoice_number,description,total_amount,paid_amount,payment_method,payment_account,payment_reference,payment_status,receipt_url,items,incurred_at,created_by,is_void,void_reason,updated_at').eq('organization_id',window.HELI_ORG.id).gte('incurred_at',from+'T00:00:00+01:00').lt('incurred_at',to).order('incurred_at',{ascending:false}).limit(1000),
  db().from('pos_sales_events').select('total,paid,occurred_at,category,location_id').eq('organization_id',window.HELI_ORG.id).gte('occurred_at',from+'T00:00:00+01:00').lt('occurred_at',to).neq('category','EXPENSE').limit(2000),
  db().from('heli_daily_tasks').select('department,location_id').eq('organization_id',window.HELI_ORG.id).limit(2000)
  ]);
