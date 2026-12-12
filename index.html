@@ -2029,7 +2029,7 @@ function openChatNotifications(){
           overlay.querySelector('#chat-alert-close').onclick=()=>overlay.remove();
         }
         function initInternalChat(){window.addEventListener('heli-auth-ready',startSupabaseInternalChat);if(window.HELI_USER&&window.heliSupabase)startSupabaseInternalChat();}
-        async function chatDmTopic(otherUserId){const ids=[String(chatCurrentUserId()),String(otherUserId)].sort();return 'heli-chat:'+window.HELI_ORG.id+':dm:'+ids[0]+':'+ids[1];}
+        function chatDmTopic(otherUserId){const ids=[String(chatCurrentUserId()),String(otherUserId)].sort();return 'heli-chat:'+window.HELI_ORG.id+':dm:'+ids[0]+':'+ids[1];}
         function chatRoomTopic(room){return 'heli-chat:'+window.HELI_ORG.id+':room:'+room.id;}
         function chatChannelFor(roomCode,recipientId){return heliChatChannels[recipientId&&recipientId!=='TODOS'?'dm:'+recipientId:'room:'+roomCode]||null;}
         function chatMessageChannel(message){const peer=message.senderId===chatCurrentUserId()?message.recipientId:message.senderId;return chatChannelFor(message.room||'GERAL',peer||'TODOS');}
@@ -2047,7 +2047,7 @@ function openChatNotifications(){
           heliChatChannels[key]=channel;
           channel.subscribe(status=>{if(status==='SUBSCRIBED'){heliChatChannelReady.add(key);setGitHubChatStatus('● Chat em tempo real ligado · mensagens temporárias.');}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')console.warn('[Chat] Canal '+key+': '+status);});
         }
-        async function startSupabaseInternalChat(){
+        async async function startSupabaseInternalChat(){
           if(heliChatReady||!window.heliSupabase||!window.HELI_USER||!window.HELI_ORG)return;
           const db=window.heliSupabase,user=window.HELI_USER,profile=window.HELI_PROFILE||{},nameInput=document.getElementById('chat-user');
           if(nameInput){nameInput.value=profile.full_name||user.email||'Funcionário';nameInput.readOnly=true;nameInput.title='Nome associado à conta autenticada';}
