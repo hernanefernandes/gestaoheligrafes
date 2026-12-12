@@ -73,14 +73,14 @@ function normalizeRow(row){
 async function fetchRows(){
  const db=window.heliSupabase,org=window.HELI_ORG?.id;
  if(!db||!org)throw new Error('A sessão segura ainda não está pronta. Entre novamente e tente actualizar.');
- const all=[];let from=0,step=1000;
+ const all=[];let from=0,step=500;const since=new Date();since.setDate(since.getDate()-120);
  while(true){
-  const q=await db.from('pos_sales_events').select('id,location_id,total,paid,category,seller_name,occurred_at,sale_payload').eq('organization_id',org).order('occurred_at',{ascending:false}).range(from,from+step-1);
+  const q=await db.from('pos_sales_events').select('id,location_id,total,paid,category,seller_name,occurred_at,sale_payload').eq('organization_id',org).gte('occurred_at',since.toISOString()).order('occurred_at',{ascending:false}).range(from,from+step-1);
   if(q.error)throw q.error;
   const batch=q.data||[];all.push(...batch);
   if(batch.length<step)break;
   from+=step;
-  if(from>=10000)break;
+  if(from>=1000)break;
  }
  const taskQ=await db.from('heli_daily_tasks').select('id,order_reference,title,assigned_user_id,assignee_name,status,completed_at,delivery_status,delivered_at').eq('organization_id',org);
  if(taskQ.error)throw taskQ.error;
