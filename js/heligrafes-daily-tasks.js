@@ -19,15 +19,14 @@ async function loadTodayOrders(){
   const start=new Date(w.start+'T00:00:00+01:00');
   const end=new Date(w.end+'T00:00:00+01:00');end.setDate(end.getDate()+1);
   const [salesQ,locationsQ]=await Promise.all([
-    db().from('pos_sales_events').select('id,local_sale_id,sale_payload,total,paid,category,occurred_at,location_id,seller_name').eq('organization_id',window.HELI_ORG.id).gte('occurred_at',start.toISOString()).lt('occurred_at',end.toISOString()).order('occurred_at',{ascending:false}).limit(500),
+    db().from('pos_sales_events').select('id,local_sale_id,desc:sale_payload->>desc,description:sale_payload->>description,product:sale_payload->>product,client:sale_payload->>client,customer:sale_payload->>customer,total,paid,category,occurred_at,location_id,seller_name').eq('organization_id',window.HELI_ORG.id).gte('occurred_at',start.toISOString()).lt('occurred_at',end.toISOString()).order('occurred_at',{ascending:false}).limit(500),
     db().from('locations').select('id,name').eq('organization_id',window.HELI_ORG.id)
   ]);
   if(!salesQ.error){
     const locationMap=new Map((locationsQ.data||[]).map(x=>[x.id,x.name]));
     todayOrders=(salesQ.data||[]).filter(x=>x.category!=='EXPENSE').map(x=>{
-      const p=x.sale_payload||{};
-      const desc=String(p.desc||p.description||p.product||x.category||'Encomenda');
-      const client=String(p.client||p.customer||'Cliente');
+      const desc=String(x.desc||x.description||x.product||x.category||'Encomenda');
+      const client=String(x.client||x.customer||'Cliente');
       return {id:x.id,reference:x.id,local_reference:x.local_sale_id,location_id:x.location_id,desc,client,category:x.category,total:Number(x.total||0),paid:Number(x.paid||0),location_name:locationMap.get(x.location_id)||'Local',occurred_at:x.occurred_at};
     });
   }
