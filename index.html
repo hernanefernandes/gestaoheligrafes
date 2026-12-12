@@ -704,7 +704,7 @@ html.heli-auth-lock body > *:not(#heli-auth-root){visibility:hidden!important}
                                         <datalist id="vr-products"></datalist>
                                         <div id="vr-product-picker" class="vr-product-picker" aria-label="Escolher produto" hidden>
                                             <div class="vr-product-picker-head">
-                                                <div><strong>Escolher produto</strong><small id="vr-product-picker-count">Catálogo disponível</small></div>
+                                                <div><strong>Catálogo partilhado</strong><small id="vr-product-picker-count">Produtos sincronizados entre funcionários</small><small class="block text-emerald-700 font-bold">● Actualização automática em tempo real</small></div>
                                                 <button type="button" onclick="toggleVRProductPicker(false)" aria-label="Fechar lista">✕</button>
                                             </div>
                                             <input id="vr-product-picker-search" class="vr-product-picker-search" type="search" placeholder="Pesquisar no catálogo..." autocomplete="off">
@@ -3287,7 +3287,7 @@ function renderVRProductPicker(query) {
     const term = String(query || '').trim().toLocaleLowerCase('pt');
     const available = products.filter(p => p && p.name && (!term || String(p.name).toLocaleLowerCase('pt').includes(term)))
         .sort((a,b) => String(a.name).localeCompare(String(b.name),'pt'));
-    if (count) count.textContent = available.length + (available.length === 1 ? ' produto' : ' produtos');
+    if (count) count.textContent = available.length + (available.length === 1 ? ' produto disponível' : ' produtos disponíveis') + ' · catálogo da empresa';
     grid.replaceChildren();
     if (!available.length) {
         const empty = document.createElement('div');
