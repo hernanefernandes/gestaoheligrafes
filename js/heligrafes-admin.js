@@ -13,9 +13,10 @@ function queueAdminRefresh(kind){
  adminRealtimeRefreshTimer=setTimeout(()=>{
   const pending=[...pendingAdminRefreshes];pendingAdminRefreshes.clear();
   if(!$('heli-admin')?.classList.contains('open')||document.visibilityState==='hidden')return;
-  if(pending.some(x=>['sales','products','stock'].includes(x)))void loadAll();
+  const coreRefresh=pending.some(x=>['sales','products','stock'].includes(x));
+  if(coreRefresh)void loadAll();
   if(pending.includes('access'))void loadAccess().catch(e=>status('Falha ao actualizar acessos: '+e.message,true));
-  if(pending.includes('finance')&&!$('ha-finance')?.classList.contains('hidden'))void loadFinance();
+  if(!coreRefresh&&pending.includes('finance')&&!$('ha-finance')?.classList.contains('hidden'))void loadFinance();
   if(pending.includes('orders')&&!$('ha-orders')?.classList.contains('hidden'))void loadOrders();
  },1200);
 }
