@@ -3221,6 +3221,19 @@ window.HeligrafesApplyCloudProduct = function(p) {
     if (typeof renderStockList === 'function') renderStockList();
     if (typeof renderProductSalesManagement === 'function') renderProductSalesManagement();
 };
+window.HeligrafesRemoveCloudProduct = function(id) {
+    if (!id) return;
+    const before = products.length;
+    products = products.filter(item => String(item.id) !== String(id));
+    if (products.length === before) return;
+    localStorage.setItem('multi_products_v52', JSON.stringify(products));
+    updateProductDatalist();
+    if (typeof renderStockList === 'function') renderStockList();
+    if (typeof updateRestockSelect === 'function') updateRestockSelect();
+    if (typeof updateStockSelect === 'function') updateStockSelect();
+    if (typeof renderVrSelectedProduct === 'function') renderVrSelectedProduct(null);
+    if (typeof renderProductSalesManagement === 'function') renderProductSalesManagement();
+};
 function updateProductDatalist() {
     const dl = document.getElementById('vr-products');
     if (dl) {
