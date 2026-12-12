@@ -145,7 +145,7 @@ async function createTask(event){
     assigned_by:window.HELI_USER.id
   };
   try{
-    const result=await db().from('heli_daily_tasks').insert(payload).select('*').single();
+    const result=await db().from('heli_daily_tasks').insert(payload).select('id').single();
     if(result.error) throw result.error;
     $('heli-task-create-form').reset();$('heli-task-form-status').textContent='Trabalho distribuído e enviado ao funcionário.';
     await loadTasks();
@@ -223,7 +223,7 @@ async function loadTasks(){
   const root=$('heli-task-employee-view');if(root)root.innerHTML='<p class="p-5 text-sm text-slate-500">A carregar os seus trabalhos...</p>';
   try{
     if(isAdmin()){await loadStaff();await loadTodayOrders();renderAdminForm();}else $('heli-task-admin-view')?.classList.add('hidden');
-    const w=weekBounds(selectedDate);let query=db().from('heli_daily_tasks').select('*').eq('organization_id',window.HELI_ORG.id).gte('task_date',w.start).lte('task_date',w.end).order('task_date',{ascending:true}).order('created_at',{ascending:true});
+    const w=weekBounds(selectedDate);let query=db().from('heli_daily_tasks').select('*').eq('organization_id',window.HELI_ORG.id).gte('task_date',w.start).lte('task_date',w.end).order('task_date',{ascending:true}).order('created_at',{ascending:true}).limit(250);
     const result=await query;
     if(result.error) throw result.error;
     const names=new Map((window.HELI_LOCATIONS||[]).map(l=>[l.id,l.name]));
