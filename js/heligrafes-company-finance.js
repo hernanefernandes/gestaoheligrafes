@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id), db=()=>window.heliSupabase;
 const admin=()=>!!window.HELI_USER&&!!window.HELI_HAS_ROLE?.('owner','admin');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>(Number(v)||0).toLocaleString('pt-AO',{maximumFractionDigits:2})+' Kz';
-let rows=[],salesRows=[],departmentRows=[],employeeNames={},ready=false,financeChannel=null;
+let rows=[],salesRows=[],departmentRows=[],employeeNames={},ready=false,financeChannel=null,financeReloadTimer=null;
 function inject(){
  if(!$('heli-company-finance-style')){const s=document.createElement('style');s.id='heli-company-finance-style';s.textContent=
  '#company-finance .cf-card{background:#fff;border:1px solid #dce8f5;border-radius:17px;padding:17px;box-shadow:0 8px 22px #1c47710b}'+
