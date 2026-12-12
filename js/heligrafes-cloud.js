@@ -218,17 +218,29 @@ async function syncLegacyAbsencesToCloud(){
 }
 async function syncCloudAttendanceToLegacy(){
  if(!window.HELI_USER||!window.HELI_HAS_ROLE?.('owner','admin')||!window.HELI_ORG?.id||window.HELI_OFFLINE_MODE)return;
- const [employeesQ,recordsQ]=await Promise.all([
-  client.from('employees').select('id,legacy_employee_id').eq('organization_id',window.HELI_ORG.id).not('legacy_employee_id','is',null),
-  client.from('attendance_records').select('id,employee_id,work_date,check_in,check_out,status').eq('organization_id',window.HELI_ORG.id)
- ]);
- if(employeesQ.error)throw employeesQ.error;if(recordsQ.error)throw recordsQ.error;
+ const employeesQ=await client.from('employees').select('id,legacy_employee_id').eq('organization_id',window.HELI_ORG.id).not('legacy_employee_id','is',null);
+ if(employeesQ.error)throw employeesQ.error;
+ // Ler o histórico por páginas evita o limite máximo de linhas do PostgREST
+ // e mantém os registos antigos disponíveis para o histórico e processamento do RH.
+ const attendanceRows=[];const pageSize=1000;let page=0;
+ while(true){
+  const recordsPage=await client.from('attendance_records')
+   .select('id,employee_id,work_date,check_in,check_out,status')
+   .eq('organization_id',window.HELI_ORG.id)
+   .order('work_date',{ascending:true}).order('id',{ascending:true})
+   .range(page*pageSize,(page+1)*pageSize-1);
+  if(recordsPage.error)throw recordsPage.error;
+  attendanceRows.push(...(recordsPage.data||[]));
+  if(!recordsPage.data||recordsPage.data.length<pageSize)break;
+  page++;
+ }
+
  const legacyIdByEmployee=new Map((employeesQ.data||[]).map(e=>[e.id,String(e.legacy_employee_id)]));
  let local=[];try{local=JSON.parse(localStorage.getItem('multi_attendance_v52')||'[]');}catch(_){}
  if(!Array.isArray(local))local=[];
  const byKey=new Map();
  local.forEach(row=>{const empId=String(row.empId??''),date=typeof getAttendanceDateKey==='function'?getAttendanceDateKey(row):String(row.date||'').slice(0,10);if(empId&&date)byKey.set(empId+'|'+date,row);});
- for(const row of recordsQ.data||[]){
+ for(const row of attendanceRows){
   const legacyId=legacyIdByEmployee.get(row.employee_id),date=String(row.work_date||'').slice(0,10);if(!legacyId||!date)continue;
   const key=legacyId+'|'+date,previous=byKey.get(key)||{},status=row.status==='late'?'ATRASO':row.status==='absent'?'FALTA':row.status==='leave'?'LICENÇA':'PRESENTE';
   byKey.set(key,{...previous,id:previous.id??('cloud-'+row.id),cloudId:row.id,empId:legacyId,date,entry:row.check_in?formatAttendanceClock(row.check_in):'-',exit:row.check_out?formatAttendanceClock(row.check_out):null,status,penalty:status==='ATRASO'?200:status==='FALTA'?1000:0,cloudSynced:true});
