@@ -21,6 +21,18 @@ function locate(value){
  return list.find(x=>[x.code,x.name,('LOCAL '+String(x.code||'').replace('LOCAL_',''))].some(y=>String(y||'').trim().toLowerCase()===v))
    || list.find(x=>v&&String(x.code||'').toLowerCase().replace('_',' ' )===v);
 }
+function compactSalePayload(sale){
+ const payload={...sale};
+ if(Array.isArray(sale.items)){
+  payload.items=sale.items.map(item=>{
+   if(!item||typeof item!=='object')return item;
+   const {img,image,photo, ...compact}=item;
+   return compact;
+  });
+ }
+ delete payload.img;delete payload.image;delete payload.photo;
+ return payload;
+}
 function saleRow(sale){
  const loc=(window.HELI_DEFAULT_LOCATION_ID&&(window.HELI_ALLOWED_LOCATIONS||[]).length===1?(window.HELI_ALLOWED_LOCATIONS||[]).find(x=>x.id===window.HELI_DEFAULT_LOCATION_ID):locate(sale.location||sessionStorage.getItem('multi_business_location_v52')||localStorage.getItem('multi_business_location_v52')));
  if(!loc)throw new Error('O local desta venda não está associado a um local activo no Supabase.');
@@ -29,7 +41,7 @@ function saleRow(sale){
  return {
   id:sale._heliCloudId||uuid(),organization_id:org.id,location_id:loc.id,
   local_sale_id:String(sale.id||sale._heliCloudId||uuid())+':'+String(occurred),
-  sale_payload:sale,outside_schedule:isOutsideSchedule(occurred),total:Number(sale.total)||0,paid:Number(sale.initialPaid!==undefined?sale.initialPaid:sale.paid)||0,
+  sale_payload:compactSalePayload(sale),outside_schedule:isOutsideSchedule(occurred),total:Number(sale.total)||0,paid:Number(sale.initialPaid!==undefined?sale.initialPaid:sale.paid)||0,
   category:String(sale.category||'OTHER'),seller_name:String(sale.seller||'Sem utilizador'),seller_email:String(user.email||'').toLowerCase(),
   created_by:user.id,occurred_at:new Date(occurred).toISOString()
  };
