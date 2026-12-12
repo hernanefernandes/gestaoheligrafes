@@ -2044,6 +2044,7 @@ function openChatNotifications(){
           channel.on('broadcast',{event:'chat_message'},({payload})=>chatAddBroadcastMessage(payload));
           channel.on('broadcast',{event:'chat_read'},({payload})=>{if(!payload?.messageId||!payload?.userId)return;const readers=heliChatReadByMessage.get(String(payload.messageId))||new Set();readers.add(String(payload.userId));heliChatReadByMessage.set(String(payload.messageId),readers);renderChatMessages();});
           channel.on('broadcast',{event:'chat_typing'},({payload})=>{if(!payload?.userId||payload.userId===chatCurrentUserId())return;const person=heliChatRecipients.find(p=>p.user_id===payload.userId);chatPresence[payload.userId]={user:person?.full_name||person?.email||'Colega',userId:payload.userId,room:payload.room,to:payload.to,typing:!!payload.typing,lastSeen:Date.now()};renderChatTypingStatus();});
+          channel.on('broadcast',{event:'chat_clear'},({payload})=>{if(!payload?.room||key!=='room:'+payload.room)return;chatMessages=chatMessages.filter(m=>m.room!==payload.room);renderChatMessages();updateChatUnreadBadge();});
           heliChatChannels[key]=channel;
           channel.subscribe(status=>{if(status==='SUBSCRIBED'){heliChatChannelReady.add(key);setGitHubChatStatus('● Chat em tempo real ligado · mensagens temporárias.');}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')console.warn('[Chat] Canal '+key+': '+status);});
         }
@@ -2182,15 +2183,17 @@ function renderChatMessages(){
         }
 
         
-async function clearChatRoom() {
-            if (!await checkPermission()) return;
-            const room = document.getElementById('chat-room').value;
-            if (!confirm('Limpar todas as mensagens desta sala?')) return;
-            chatMessages.filter(msg => msg.room === room).forEach(msg => {
-                if (!deletedChatIds.includes(String(msg.id))) deletedChatIds.push(String(msg.id));
-            });
-            saveChatMessages();
-            renderChatMessages();
+async function clearChatRoom(){
+            if(!await checkPermission())return;
+            const room=document.getElementById('chat-room')?.value||'GERAL';
+            if(!confirm('Limpar as mensagens temporárias desta sala para os colegas ligados?'))return;
+            const channel=chatChannelFor(room,'TODOS');
+            if(!channel)return alert('Canal da sala indisponível. Tente novamente.');
+            try{
+              const result=await channel.send({type:'broadcast',event:'chat_clear',payload:{room,userId:chatCurrentUserId()}});
+              if(result!=='ok')throw new Error('Não foi possível transmitir a limpeza da sala.');
+              chatMessages=chatMessages.filter(msg=>msg.room!==room);renderChatMessages();updateChatUnreadBadge();
+            }catch(error){alert('Não foi possível limpar a sala: '+(error.message||error));}
         }
 
         function getChatUserColor(name) {
