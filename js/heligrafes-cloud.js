@@ -381,15 +381,13 @@ function queueProductCatalogRefresh(){
 function subscribeProductCatalog(){
  if(productChannel||!window.HELI_ORG?.id)return;
  productChannel=client.channel('heli-product-catalog-'+window.HELI_ORG.id)
- .on('postgres_changes',{event:'*',schema:'public',table:'products',filter:'organization_id=eq.'+window.HELI_ORG.id},payload=>{
-  const p=payload.new||payload.old;
-  if(payload.eventType==='DELETE'||p?.is_active===false){
-   window.HeligrafesRemoveCloudProduct?.(p?.id);
-   return;
-  }
-  if(p?.is_active===true)window.HeligrafesApplyCloudProduct?.(p);
-  else queueProductCatalogRefresh();
- }).subscribe();
+ .on('postgres_changes',{event:'*',schema:'public',table:'products',filter:'organization_id=eq.'+window.HELI_ORG.id},()=>{
+  // Reconsulta o catálogo oficial após qualquer alteração: garante preço, imagem,
+  // estado activo e remoções iguais em todos os dispositivos/funcionários.
+  queueProductCatalogRefresh();
+ }).subscribe(state=>{
+  if(state==='SUBSCRIBED')queueProductCatalogRefresh();
+ });
 }
 async function launch(user){
  if(started)return;
