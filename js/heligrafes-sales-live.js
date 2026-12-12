@@ -3,6 +3,7 @@
 const db=()=>window.heliSupabase;
 const DB_NAME='heli-sales-offline-v1', STORE='outbox', QUEUE_KEY='heli_sales_queue_v1';
 let idb=null, channel=null, presenceChannel=null, presenceRoster=[], soundEnabled=false, panelOpen=false, employeeSettings=null, notificationPermission=('Notification' in window?Notification.permission:'default');
+let dashboardRefreshTimer=null;
 const $=id=>document.getElementById(id);
 const money=n=>(Number(n)||0).toLocaleString('pt-AO',{maximumFractionDigits:2})+' Kz';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -103,12 +104,17 @@ function playAlert(){
  if(!soundEnabled)return;
  try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const c=new C(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.setValueAtTime(.001,c.currentTime);g.gain.exponentialRampToValueAtTime(.15,c.currentTime+.03);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.35);o.start();o.stop(c.currentTime+.36);o.onended=()=>c.close();}catch(_){}
 }
+function scheduleDashboardRefresh(){
+ clearTimeout(dashboardRefreshTimer);
+ dashboardRefreshTimer=setTimeout(()=>{if(panelOpen)void loadDashboard();},800);
+}
 async function notifySale(row){
  playAlert();
  if(notificationPermission==='granted'&&document.hidden){
   try{new Notification('Nova venda — Grupo Heligrafes',{body:(row.seller_name||'Funcionário')+' • '+money(row.paid||row.total)});}catch(_){}
  }
- if(panelOpen)await loadDashboard();
+ // Agrupa várias vendas recebidas quase ao mesmo tempo numa única leitura do painel.
+ if(panelOpen)scheduleDashboardRefresh();
 }
 async function loadDashboard(){
  const root=$('heli-live-rows');if(!root||!db())return;
