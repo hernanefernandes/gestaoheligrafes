@@ -89,7 +89,7 @@ function openDailyTasks(){
   if(typeof showTab==='function') showTab('heli-task-tab');
   else { document.querySelectorAll('.tab-content').forEach(t=>t.classList.add('hidden')); $('heli-task-tab').classList.remove('hidden'); }
   $('btn-daily-tasks')?.classList.add('active');
-  loadTasks(true);
+  loadTasks();
 }
 window.openDailyTasks=openDailyTasks;
 
