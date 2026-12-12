@@ -363,32 +363,20 @@ async function addSessionBar(){
  el('heli-signout').addEventListener('click',async()=>{if(!confirm('Pretende terminar a sessão?'))return;if(window.HELI_ATTENDANCE_REQUIRED&&!window.HELI_ATTENDANCE_EXITED){try{await window.HeligrafesMarkAttendanceExit();}catch(err){alert(err.message||'Não foi possível registar a saída.');return;}}const result=await client.auth.signOut();if(result.error){alert(result.error.message);return;}window.location.reload();});
 }
 let productChannel=null;
-let productRefreshTimer=null;
 async function syncProductCatalog(){
- if(!window.heliSupabase||!window.HELI_ORG?.id)return;
- const q=await client.from('products').select('id,sku,name,sale_price,cost_price,min_stock,max_stock,unit,category_id,is_active,track_stock,image_path').eq('organization_id',window.HELI_ORG.id).eq('is_active',true);
+ if(!window.heliSupabase||!window.HELI_ORG)return;
+ const q=await client.from('products').select('id,sku,name,sale_price,cost_price,min_stock,unit,category_id,is_active,track_stock').eq('organization_id',window.HELI_ORG.id).eq('is_active',true);
  if(q.error){console.warn('[Heligrafes] Catálogo cloud:',q.error.message);return;}
- const active=q.data||[];
- const activeIds=new Set(active.map(p=>String(p.id)));
- active.forEach(p=>window.HeligrafesApplyCloudProduct?.(p));
- // Remove do catálogo local apenas IDs UUID geridos pela cloud que já não estão activos.
- window.HeligrafesPruneCloudProducts?.([...activeIds]);
-}
-function queueProductCatalogRefresh(){
- clearTimeout(productRefreshTimer);
- productRefreshTimer=setTimeout(()=>{void syncProductCatalog();},350);
+ (q.data||[]).forEach(p=>window.HeligrafesApplyCloudProduct?.(p));
 }
 function subscribeProductCatalog(){
- if(productChannel||!window.HELI_ORG?.id)return;
+ if(productChannel)return;
  productChannel=client.channel('heli-product-catalog-'+window.HELI_ORG.id)
  .on('postgres_changes',{event:'*',schema:'public',table:'products',filter:'organization_id=eq.'+window.HELI_ORG.id},payload=>{
   const p=payload.new||payload.old;
-  if(payload.eventType==='DELETE'||p?.is_active===false){
-   window.HeligrafesRemoveCloudProduct?.(p?.id);
-   return;
-  }
-  if(p?.is_active===true)window.HeligrafesApplyCloudProduct?.(p);
-  else queueProductCatalogRefresh();
+  if(payload.eventType==='DELETE'){return;}
+  if(p?.is_active===false)return;
+  window.HeligrafesApplyCloudProduct?.(p);
  }).subscribe();
 }
 async function launch(user){
