@@ -126,7 +126,7 @@ async function loadDashboard(){
  const sellerEl=$('heli-live-sellers');if(sellerEl)sellerEl.innerHTML=bySeller.size?[...bySeller.values()].sort((a,b)=>b.paid-a.paid).map(x=>'<div class="heli-live-location"><span><b>'+esc(x.email)+'</b><small>'+esc(x.loc)+' · '+x.count+' venda(s)</small></span><b>'+money(x.paid)+'</b></div>').join(''):'<p class="heli-muted">Sem vendas por funcionário hoje.</p>';
  root.innerHTML=rows.length?rows.map(x=>'<div class="heli-live-row"><div><b>'+esc(x.category||'Venda')+'</b><small>'+esc(locations.find(l=>l.id===x.location_id)?.name||'Local')+' · '+esc(x.seller_email||x.seller_name)+' · '+new Date(x.occurred_at).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})+'</small></div><strong>'+money(x.paid)+'</strong></div>').join(''):'<p class="heli-muted">Ainda não existem vendas sincronizadas hoje.</p>';
 }
-function open(){if(!window.HELI_HAS_ROLE?.('owner','admin'))return alert('Acesso reservado a proprietário ou administrador.');if(!db()||!window.HELI_ORG)return alert('A sessão ainda não está pronta. Actualize a página e tente novamente.');installStyles();buildPanel();subscribe();panelOpen=true;$('heli-live-panel').classList.add('open');loadDashboard();}
+function open(){if(!window.HELI_HAS_ROLE?.('owner','admin'))return alert('Acesso reservado a proprietário ou administrador.');if(!db()||!window.HELI_ORG)return alert('A sessão ainda não está pronta. Actualize a página e tente novamente.');installStyles();buildPanel();subscribe();panelOpen=true;$('heli-live-panel').classList.add('open');void loadPresenceRoster().catch(e=>console.warn('[Heligrafes] Presenças:',e.message));loadDashboard();}
 function buildPanel(){
  if($('heli-live-panel'))return;
  const btn=document.createElement('button');btn.id='heli-live-open';btn.type='button';btn.innerHTML='▣ Vendas em tempo real';btn.onclick=()=>open();
@@ -140,10 +140,9 @@ function subscribe(){
  if(!db()||channel)return;
  channel=db().channel('heli-pos-sales-'+window.HELI_ORG.id)
  .on('postgres_changes',{event:'INSERT',schema:'public',table:'pos_sales_events',filter:'organization_id=eq.'+window.HELI_ORG.id},payload=>{
-  const row=payload.new||{};
-  notifySale(row);
-  if(panelOpen)loadDashboard();
- }).on('postgres_changes',{event:'*',schema:'public',table:'stock_balances',filter:'organization_id=eq.'+window.HELI_ORG.id},()=>{if(panelOpen)loadDashboard();}).on('postgres_changes',{event:'*',schema:'public',table:'products',filter:'organization_id=eq.'+window.HELI_ORG.id},()=>{if(panelOpen)loadDashboard();}).subscribe(s=>status(s==='SUBSCRIBED'?'Ligação em tempo real activa':'Realtime: '+s));
+  // notifySale já actualiza o painel quando este está aberto; evita uma segunda leitura duplicada.
+  void notifySale(payload.new||{});
+ }).subscribe(s=>status(s==='SUBSCRIBED'?'Ligação em tempo real activa':'Realtime: '+s));
 }
 async function loadPresenceRoster(){
  if(!db()||!window.HELI_HAS_ROLE?.('owner','admin'))return;
@@ -213,7 +212,7 @@ async function start(){
  installStyles();
  if(window.HELI_HAS_ROLE?.('owner','admin')){buildPanel();subscribe();await loadPresenceRoster().catch(e=>console.warn('[Heligrafes] Presenças:',e.message));}
  await startPresence();
- if(window.HELI_HAS_ROLE?.('owner','admin'))setInterval(()=>loadPresenceRoster().catch(e=>console.warn('[Heligrafes] Actualização de presenças:',e.message)),120000);
+ // A lista de funcionários é actualizada no arranque e ao abrir a Central. O estado online continua em tempo real via Presence.
  window.addEventListener('online',flushQueue);
  await flushQueue();
 
