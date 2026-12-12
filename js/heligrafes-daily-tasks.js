@@ -7,12 +7,14 @@ const money = value => (Number(value)||0).toLocaleString('pt-AO',{maximumFractio
 const isAdmin = () => !!window.HELI_HAS_ROLE?.('owner','admin');
 const todayKey = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Luanda'}).format(new Date());
 let taskChannel = null, staffRows = [], taskRows = [], todayOrders = [], selectedDate = todayKey();
+let staffLoadedAt=0,ordersLoadedAt=0;
 function weekBounds(value){const d=new Date(String(value||todayKey())+'T12:00:00Z');const n=(d.getUTCDay()+6)%7;const a=new Date(d);a.setUTCDate(d.getUTCDate()-n);const b=new Date(a);b.setUTCDate(a.getUTCDate()+6);return {start:a.toISOString().slice(0,10),end:b.toISOString().slice(0,10)};}
 function weekLabel(){const w=weekBounds(selectedDate);return w.start+' a '+w.end;}
 
 function isAllowedDepartment(value){ const s=String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(); return s.includes('ACADEM')||s.includes('TSHIRT')||s.includes('T-SHIRT'); }
 function getTodayOrders(){ return todayOrders.filter(x=>isAllowedDepartment(x.category)); }
-async function loadTodayOrders(){
+async function loadTodayOrders(force=false){
+  if(!force&&Date.now()-ordersLoadedAt<60000)return;
   todayOrders=[];
   if(!isAdmin()||!db()||!window.HELI_ORG?.id)return;
   const w=weekBounds(selectedDate);
@@ -38,6 +40,7 @@ async function loadTodayOrders(){
       }
     }catch(_){}
   }
+  if(!salesQ.error)ordersLoadedAt=Date.now();
 }
 function ensureUi(){
   if (!$('heli-task-tab')) {
@@ -56,7 +59,7 @@ function ensureUi(){
     section.id='heli-task-tab'; section.className='tab-content hidden no-print';
     section.innerHTML='<div class="mb-6 flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-2xl font-black text-slate-800">📋 Trabalhos da Semana</h2><p class="text-sm text-slate-500">Encomendas de todos os locais, distribuição e acompanhamento em tempo real.</p></div><button id="heli-task-refresh" class="rounded-xl border bg-white px-4 py-2 text-sm font-bold">↻ Actualizar</button></div><div id="heli-task-employee-view"></div><div id="heli-task-admin-view" class="hidden"></div>';
     host.appendChild(section);
-    $('heli-task-refresh').onclick=()=>loadTasks();
+    $('heli-task-refresh').onclick=()=>loadTasks(true);
   }
   return true;
 }
@@ -86,12 +89,13 @@ function openDailyTasks(){
   if(typeof showTab==='function') showTab('heli-task-tab');
   else { document.querySelectorAll('.tab-content').forEach(t=>t.classList.add('hidden')); $('heli-task-tab').classList.remove('hidden'); }
   $('btn-daily-tasks')?.classList.add('active');
-  loadTasks();
+  loadTasks(true);
 }
 window.openDailyTasks=openDailyTasks;
 
-async function loadStaff(){
+async function loadStaff(force=false){
   if(!isAdmin()||!db()||!window.HELI_ORG?.id) return;
+  if(!force&&Date.now()-staffLoadedAt<300000)return;
   const [profiles,assignments,roles,locations]=await Promise.all([
     db().from('user_profiles').select('user_id,full_name,email,is_active').eq('organization_id',window.HELI_ORG.id).eq('is_active',true).order('full_name'),
     db().from('user_role_assignments').select('user_id,location_id,role_id').eq('organization_id',window.HELI_ORG.id),
@@ -111,6 +115,7 @@ async function loadStaff(){
     const a=assignmentMap.get(p.user_id);
     return {...p,location_id:a.location_id||null,location_name:locationMap.get(a.location_id)?.name||'Sem local',team_name:roleMap.get(a.role_id)?.name||'Produção'};
   });
+  staffLoadedAt=Date.now();
 }
 function renderAdminForm(){
   const root=$('heli-task-admin-view'); if(!root) return;
@@ -124,7 +129,7 @@ function renderAdminForm(){
     if(title&&!$('heli-task-title').value) $('heli-task-title').value=title;
   });
   $('heli-task-create-form').addEventListener('submit',createTask);
-  $('heli-task-date').addEventListener('change',e=>{selectedDate=e.target.value||todayKey();loadTasks();});
+  $('heli-task-date').addEventListener('change',e=>{selectedDate=e.target.value||todayKey();ordersLoadedAt=0;loadTasks(true);});
 }
 async function createTask(event){
   event.preventDefault();
@@ -218,11 +223,11 @@ async function completeTask(id,button){
     await loadTasks();
   }catch(error){alert('Não foi possível confirmar a conclusão: '+(error.message||error));button.disabled=false;button.textContent='👍 BOM — CONCLUÍDO';}
 }
-async function loadTasks(){
+async function loadTasks(forceReferences=false){
   if(!db()||!window.HELI_USER?.id||!window.HELI_ORG?.id)return;
   const root=$('heli-task-employee-view');if(root)root.innerHTML='<p class="p-5 text-sm text-slate-500">A carregar os seus trabalhos...</p>';
   try{
-    if(isAdmin()){await loadStaff();await loadTodayOrders();renderAdminForm();}else $('heli-task-admin-view')?.classList.add('hidden');
+    if(isAdmin()){await loadStaff(forceReferences);await loadTodayOrders(forceReferences);renderAdminForm();}else $('heli-task-admin-view')?.classList.add('hidden');
     const w=weekBounds(selectedDate);let query=db().from('heli_daily_tasks').select('id,location_id,task_date,order_reference,order_description,department,title,description,team_name,assigned_user_id,assignee_name,assigned_by,status,completion_reaction,completion_note,completed_at,created_at').eq('organization_id',window.HELI_ORG.id).gte('task_date',w.start).lte('task_date',w.end).order('task_date',{ascending:true}).order('created_at',{ascending:true}).limit(250);
     const result=await query;
     if(result.error) throw result.error;
