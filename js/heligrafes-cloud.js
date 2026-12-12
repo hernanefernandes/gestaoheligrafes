@@ -5,7 +5,7 @@ if(!cfg||!window.supabase?.createClient){console.error('[Heligrafes] Supabase SD
 const client=window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 window.heliSupabase=client;
 const STATE_KEYS=['multi_sales_v52','multi_products_v52','multi_employees_v52','multi_attendance_v52','multi_payroll_payments_v52','multi_shift_history_v52','multi_shift_audit_logs_v52','multi_extra_cash_v52','multi_debt_payments_v52','multi_chat_deleted_v52'];
-let identity=null,originalOnload=null,started=false,timer=null,saving=false,saveAgain=false;const dirtyCloudKeys=new Set();
+let identity=null,originalOnload=null,started=false,timer=null,saving=false;const dirtyCloudKeys=new Set(),pendingCloudKeys=new Set();
 function prepareUserLocalState(user,isGlobalAdmin){
  const scopeKey='heli_local_scope_user_v1',previousUser=localStorage.getItem(scopeKey)||'';
  if(previousUser===user.id)return false;
@@ -77,14 +77,14 @@ async function loadIdentity(user){
 }
 async function pushCloudState(keys=STATE_KEYS){
  if(!identity||!window.HELI_CAN_CLOUD_SYNC())return;
- if(saving){saveAgain=true;return;}saving=true;
+ if(saving){keys.forEach(key=>pendingCloudKeys.add(String(key)));return;}saving=true;
  try{
   const rows=[];
   for(const key of keys){const raw=localStorage.getItem(key);if(raw===null)continue;try{rows.push({organization_id:identity.organization.id,state_key:key,snapshot:JSON.parse(raw),revision:Date.now(),updated_by:identity.user.id,updated_at:new Date().toISOString()});}catch(_){console.warn('[Heligrafes] Estado local inválido:',key);}}
   if(rows.length){const q=await client.from('app_state_snapshots').upsert(rows,{onConflict:'organization_id,state_key'});if(q.error)throw q.error;}
   setCloudStatus('Cloud sincronizada • '+new Date().toLocaleTimeString());
  }catch(err){console.error('[Heligrafes] Falha cloud:',err);setCloudStatus('Falha cloud; dados locais preservados.');}
- finally{saving=false;if(saveAgain){saveAgain=false;pushCloudState();}}
+ finally{saving=false;if(pendingCloudKeys.size){const pending=[...pendingCloudKeys];pendingCloudKeys.clear();void pushCloudState(pending);}}
 }
 async function restoreCloudState(){
  if(!window.HELI_CAN_CLOUD_SYNC())return;
