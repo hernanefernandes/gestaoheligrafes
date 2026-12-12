@@ -400,7 +400,7 @@ async function launch(user){
   if(typeof originalOnload==='function')originalOnload.call(window,new Event('load'));
   if(canAdmin&&!window.HELI_OFFLINE_MODE)await syncLegacyHrWithCloud();
   setCloudStatus(window.HELI_OFFLINE_MODE?'Modo offline • vendas serão guardadas neste dispositivo':(window.HELI_CAN_CLOUD_SYNC()?'Cloud ligada • sincronização automática':'Sessão activa • acesso cloud restrito'));
-  if(!window.HELI_OFFLINE_MODE&&window.HELI_CAN_CLOUD_SYNC())await pushCloudState();
+  // restoreCloudState() já publica apenas snapshots em falta; não reenviar todos os módulos no login.
  }catch(err){console.error('[Heligrafes] Erro de arranque:',err);showLogin(err.message||'Não foi possível iniciar a aplicação.');}
 }
 async function signIn(event){
