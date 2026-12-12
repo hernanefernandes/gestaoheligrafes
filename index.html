@@ -2048,7 +2048,7 @@ function openChatNotifications(){
           heliChatChannels[key]=channel;
           channel.subscribe(status=>{if(status==='SUBSCRIBED'){heliChatChannelReady.add(key);setGitHubChatStatus('● Chat em tempo real ligado · mensagens temporárias.');}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')console.warn('[Chat] Canal '+key+': '+status);});
         }
-        async async function startSupabaseInternalChat(){
+        async function startSupabaseInternalChat(){
           if(heliChatReady||!window.heliSupabase||!window.HELI_USER||!window.HELI_ORG)return;
           const db=window.heliSupabase,user=window.HELI_USER,profile=window.HELI_PROFILE||{},nameInput=document.getElementById('chat-user');
           if(nameInput){nameInput.value=profile.full_name||user.email||'Funcionário';nameInput.readOnly=true;nameInput.title='Nome associado à conta autenticada';}
