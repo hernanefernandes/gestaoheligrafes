@@ -185,6 +185,9 @@ async function syncLegacyAbsencesToCloud(){
  let staff=[],records=[];
  try{staff=JSON.parse(localStorage.getItem('multi_employees_v52')||'[]');records=JSON.parse(localStorage.getItem('multi_attendance_v52')||'[]');}catch(_){}
  if(!Array.isArray(staff)||!Array.isArray(records)||!records.length)return;
+ // Não reenviar faltas que já foram sincronizadas com sucesso.
+ const pending=records.filter(record=>record?.status==='FALTA'&&record.cloudSynced!==true);
+ if(!pending.length)return;
  const [employeesQ,linksQ]=await Promise.all([
   client.from('employees').select('id,legacy_employee_id').eq('organization_id',window.HELI_ORG.id).not('legacy_employee_id','is',null),
   client.from('employee_locations').select('employee_id,location_id').eq('organization_id',window.HELI_ORG.id)
@@ -193,18 +196,25 @@ async function syncLegacyAbsencesToCloud(){
  const employeeByLegacy=new Map((employeesQ.data||[]).map(row=>[String(row.legacy_employee_id),row]));
  const locationsByEmployee=new Map();
  (linksQ.data||[]).forEach(row=>{if(!locationsByEmployee.has(row.employee_id))locationsByEmployee.set(row.employee_id,new Set());locationsByEmployee.get(row.employee_id).add(row.location_id);});
- const payload=[];
- for(const record of records){
-  if(record?.status!=='FALTA')continue;
+ const payload=[],syncedKeys=new Set();
+ for(const record of pending){
   const employee=employeeByLegacy.get(String(record.empId??''));if(!employee)continue;
   const locations=[...(locationsByEmployee.get(employee.id)||[])];if(locations.length!==1)continue;
   const date=typeof getAttendanceDateKey==='function'?getAttendanceDateKey(record):String(record.date||'').slice(0,10);
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))continue;
   payload.push({organization_id:window.HELI_ORG.id,employee_id:employee.id,location_id:locations[0],work_date:date,status:'absent',check_in:null,check_out:null,notes:'Falta automática sincronizada pelo RH'});
+  syncedKeys.add(String(record.id));
  }
  if(!payload.length)return;
  const result=await client.from('attendance_records').upsert(payload,{onConflict:'employee_id,work_date',ignoreDuplicates:true});
  if(result.error)throw result.error;
+ // Só marcar localmente depois da confirmação do Supabase.
+ let changed=false;
+ for(const record of records){if(syncedKeys.has(String(record.id))&&record.cloudSynced!==true){record.cloudSynced=true;changed=true;}}
+ if(changed){
+  if(typeof attendance!=='undefined'&&Array.isArray(attendance))attendance.splice(0,attendance.length,...records);
+  localStorage.setItem('multi_attendance_v52',JSON.stringify(records));
+ }
 }
 async function syncCloudAttendanceToLegacy(){
  if(!window.HELI_USER||!window.HELI_HAS_ROLE?.('owner','admin')||!window.HELI_ORG?.id||window.HELI_OFFLINE_MODE)return;
