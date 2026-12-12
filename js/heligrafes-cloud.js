@@ -5,7 +5,7 @@ if(!cfg||!window.supabase?.createClient){console.error('[Heligrafes] Supabase SD
 const client=window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 window.heliSupabase=client;
 const STATE_KEYS=['multi_sales_v52','multi_products_v52','multi_employees_v52','multi_attendance_v52','multi_payroll_payments_v52','multi_shift_history_v52','multi_shift_audit_logs_v52','multi_extra_cash_v52','multi_debt_payments_v52','multi_chat_deleted_v52'];
-let identity=null,originalOnload=null,started=false,timer=null,saving=false,saveAgain=false;
+let identity=null,originalOnload=null,started=false,timer=null,saving=false,saveAgain=false;const dirtyCloudKeys=new Set();
 function prepareUserLocalState(user,isGlobalAdmin){
  const scopeKey='heli_local_scope_user_v1',previousUser=localStorage.getItem(scopeKey)||'';
  if(previousUser===user.id)return false;
@@ -327,7 +327,7 @@ window.HeligrafesRequireLogout=function(){
 };
 
 function setCloudStatus(t){const n=el('heli-cloud-status');if(n)n.textContent=t;}
-function scheduleCloudSave(){if(!identity||!window.HELI_CAN_CLOUD_SYNC())return;clearTimeout(timer);timer=setTimeout(()=>pushCloudState(),1500);}
+function scheduleCloudSave(key){if(!identity||!window.HELI_CAN_CLOUD_SYNC())return;if(key&&STATE_KEYS.includes(String(key)))dirtyCloudKeys.add(String(key));clearTimeout(timer);timer=setTimeout(()=>{const keys=[...dirtyCloudKeys];dirtyCloudKeys.clear();if(keys.length)void pushCloudState(keys);},5000);}
 async function addSessionBar(){
  if(el('heli-session-bar'))return;
  const bar=document.createElement('div');bar.id='heli-session-bar';
@@ -382,7 +382,7 @@ async function launch(user){
    const cloudKeys=new Set(STATE_KEYS);
    Storage.prototype.setItem=function(key,value){
     const result=originalSetItem.call(this,key,value);
-    if(this===window.localStorage&&cloudKeys.has(String(key)))scheduleCloudSave();
+    if(this===window.localStorage&&cloudKeys.has(String(key)))scheduleCloudSave(String(key));
     return result;
    };
    window.__heliStorageWrapped=true;
