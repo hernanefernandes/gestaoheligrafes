@@ -2032,7 +2032,7 @@ function openChatNotifications(){
         async function chatDmTopic(otherUserId){const ids=[String(chatCurrentUserId()),String(otherUserId)].sort();return 'heli-chat:'+window.HELI_ORG.id+':dm:'+ids[0]+':'+ids[1];}
         function chatRoomTopic(room){return 'heli-chat:'+window.HELI_ORG.id+':room:'+room.id;}
         function chatChannelFor(roomCode,recipientId){return heliChatChannels[recipientId&&recipientId!=='TODOS'?'dm:'+recipientId:'room:'+roomCode]||null;}
-        function chatMessageChannel(message){return chatChannelFor(message.room||'GERAL',message.recipientId||'TODOS');}
+        function chatMessageChannel(message){const peer=message.senderId===chatCurrentUserId()?message.recipientId:message.senderId;return chatChannelFor(message.room||'GERAL',peer||'TODOS');}
         function chatAddBroadcastMessage(raw){
           if(!raw?.id||chatMessages.some(m=>String(m.id)===String(raw.id)))return;
           const d=new Date(raw.createdAt||Date.now()),sender=heliChatRecipients.find(p=>p.user_id===raw.senderId);
